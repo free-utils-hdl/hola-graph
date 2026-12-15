@@ -261,6 +261,7 @@ class HolaGraph:
         self._nodes_by_label: dict[str, HolaNode] = {}
         self._nodes_by_id: dict[int, HolaNode] = {}
         self._label_counter = 0
+        self._layout_count = 0
 
     def _generate_label(self) -> str:
         """Generate a unique label for a node."""
@@ -512,6 +513,16 @@ class HolaGraph:
     def layout(self, opts: HolaOpts | None = None) -> None:
         """Apply the HOLA layout algorithm.
 
+        The first call runs HOLA on the existing graph.  A second or later
+        call rebuilds a clean C++ graph from the current nodes, edges and
+        positions first, because HOLA leaves internal constraints and
+        bend-node references that make a direct repeat layout fail for
+        connected graphs.  Repeat layout of disconnected graphs is not
+        currently supported.
+
+        Rebuilding changes internal node IDs and replaces ``self._graph``.
+        Labels and ``HolaNode`` wrapper objects remain valid.
+
         Args:
             opts: Optional layout options.
 
@@ -522,10 +533,50 @@ class HolaGraph:
             >>> opts.nodePaddingScalar = 2.0
             >>> g.layout(opts)
         """
+        if self._layout_count:
+            self._rebuild_clean()
         if opts is not None:
             do_hola(self._graph, opts)
         else:
             do_hola(self._graph)
+        self._layout_count += 1
+
+    def _rebuild_clean(self) -> None:
+        """Rebuild a clean C++ graph from all current C++ nodes and edges.
+
+        HOLA leaves internal constraints and bend-node references behind, so
+        running it on the same C++ Graph a second time fails for connected
+        graphs.  Rebuilding from the C++ node and edge lookups preserves node
+        geometry, edge direction, parallel edges and any internal C++ nodes.
+
+        Existing ``HolaNode`` wrappers are rebound to the new C++ nodes, so
+        labels and wrapper objects stay valid.  Internal node IDs may change,
+        and ``self._graph`` is replaced by a new C++ Graph object.
+        """
+        old_nodes = list(self._graph.get_nodemap().values())
+        old_edges = [
+            edge.get_end_ids() for edge in self._graph.get_edge_lookup().values()
+        ]
+        old_wrappers = dict(self._nodes_by_id)
+
+        new_graph = Graph()
+        old_id_to_new: dict[int, Node] = {}
+        for old_node in old_nodes:
+            old_id = old_node.id
+            centre = old_node.get_centre()
+            width, height = old_node.get_dimensions()
+            new_node = Node.allocate(centre.x, centre.y, width, height)
+            new_graph.add_node(new_node)
+            old_id_to_new[old_id] = new_node
+            wrapper = old_wrappers.get(old_id)
+            if wrapper is not None:
+                wrapper._node = new_node
+
+        for src_id, tgt_id in old_edges:
+            new_graph.add_edge(old_id_to_new[src_id], old_id_to_new[tgt_id])
+
+        self._graph = new_graph
+        self._nodes_by_id = {wrapper.id: wrapper for wrapper in old_wrappers.values()}
 
     def route(self, orthogonal: bool = True) -> None:
         """Route all edges with libavoid without moving any node.
@@ -913,6 +964,7 @@ class HolaGraph:
         self._graph.clear()
         self._nodes_by_label.clear()
         self._nodes_by_id.clear()
+        self._layout_count = 0
 
     # -------------------------------------------------------------------------
     # Access to underlying C++ graph

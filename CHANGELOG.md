@@ -15,10 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Low-level bindings for `RouterFlag`, `Graph.get_edge_lookup()` and edge
   endpoint queries (`get_source_end`, `get_target_end`, `get_end_ids`).
 
+### Changed
+
+- **Breaking:** A second or later `HolaGraph.layout()` call rebuilds the
+  underlying C++ graph before running HOLA. Internal node IDs change and
+  callers holding the previous C++ `Graph` object will not see the rebuilt
+  graph. Labels and `HolaNode` wrapper objects remain valid.
+
 ### Fixed
 
 - Use `size_t` in the libavoid polygon, point, box and tree bindings to match
   the current adaptagrams headers.
+- `HolaGraph.layout()` can now be called repeatedly on connected graphs
+  without the crash caused by stale HOLA constraints and bend-node
+  references. Disconnected graphs are not handled by this fix and still
+  crash on their first layout; that is tracked as a separate change.
 
 ## [0.1.5]
 

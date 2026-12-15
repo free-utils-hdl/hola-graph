@@ -1291,10 +1291,6 @@ def _run_layout_script(body: str) -> None:
 class TestRepeatedLayout:
     """Regression tests for calling layout() more than once."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="second layout() aborts on a tree (routing.cpp:306)",
-    )
     def test_relayout_tree_with_antiparallel_edges(self):
         _run_layout_script(
             'g.connect("A", "B")\n'
@@ -1322,3 +1318,66 @@ class TestDisconnectedLayout:
     def test_first_layout_disconnected(self, edges):
         body = "".join(f"g.connect({s!r}, {t!r})\n" for s, t in edges)
         _run_layout_script(body + "g.layout()\n")
+
+
+class TestRepeatableLayout:
+    """Tests for calling HolaGraph.layout() more than once."""
+
+    def test_layout_twice_preserves_bidirectional_edges(self):
+        from hola_graph import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+        g.connect(b, a)
+        assert g.num_edges == 2
+
+        g.layout()
+        g.layout()
+
+        assert g.num_edges == 2
+        ends = {edge.get_end_ids() for edge in g._graph.get_edge_lookup().values()}
+        assert ends == {(a.id, b.id), (b.id, a.id)}
+
+    def test_layout_twice_preserves_parallel_edges(self):
+        from hola_graph import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        g.connect(a, b)
+        g.connect(a, b)
+        assert g.num_edges == 2
+
+        g.layout()
+        g.layout()
+
+        assert g.num_edges == 2
+        ends = [edge.get_end_ids() for edge in g._graph.get_edge_lookup().values()]
+        assert ends == [(a.id, b.id), (a.id, b.id)]
+
+    def test_layout_twice_preserves_nontrivial_graph(self):
+        from hola_graph import HolaGraph
+
+        path = os.path.join(PARENT_DIR, "test_graph.tglf")
+        g = HolaGraph.from_tglf(path)
+        before_nodes = g.num_nodes
+        before_edges = g.num_edges
+
+        def edge_pairs():
+            labels = {node.id: node.label for node in g.nodes}
+            return sorted(
+                (labels[src], labels[tgt])
+                for src, tgt in (
+                    edge.get_end_ids() for edge in g._graph.get_edge_lookup().values()
+                )
+            )
+
+        before = edge_pairs()
+        g.layout()
+        g.layout()
+
+        assert g.num_nodes == before_nodes
+        assert g.num_edges == before_edges
+        assert edge_pairs() == before
