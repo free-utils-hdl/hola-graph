@@ -1,5 +1,6 @@
 """Comprehensive test suite for hola-graph."""
 
+import math
 import os
 import sys
 from os.path import exists, join
@@ -1305,7 +1306,6 @@ class TestRepeatedLayout:
 class TestDisconnectedLayout:
     """Regression tests for layout() on graphs with more than one component."""
 
-    @pytest.mark.xfail(strict=True, reason="layout() crashes on a disconnected graph")
     @pytest.mark.parametrize(
         "edges",
         [
@@ -1318,6 +1318,26 @@ class TestDisconnectedLayout:
     def test_first_layout_disconnected(self, edges):
         body = "".join(f"g.connect({s!r}, {t!r})\n" for s, t in edges)
         _run_layout_script(body + "g.layout()\n")
+
+    def test_disconnected_components_are_placed_side_by_side(self):
+        from hola_graph import HolaGraph
+
+        g = HolaGraph()
+        a = g.add_node(30, 20, label="A")
+        b = g.add_node(30, 20, label="B")
+        c = g.add_node(30, 20, label="C")
+        g.connect(a, b)
+
+        g.layout()
+
+        assert all(
+            math.isfinite(value) for node in (a, b, c) for value in node.position
+        )
+        assert c.x > max(a.x, b.x)
+        assert c.x - c.width / 2 > max(a.x + a.width / 2, b.x + b.width / 2)
+
+        g.layout()
+        assert c.x > max(a.x, b.x)
 
 
 class TestRepeatableLayout:

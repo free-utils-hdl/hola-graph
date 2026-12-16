@@ -517,8 +517,8 @@ class HolaGraph:
         call rebuilds a clean C++ graph from the current nodes, edges and
         positions first, because HOLA leaves internal constraints and
         bend-node references that make a direct repeat layout fail for
-        connected graphs.  Repeat layout of disconnected graphs is not
-        currently supported.
+        connected graphs.  Disconnected graphs are laid out one connected
+        component at a time, with the components placed side by side.
 
         Rebuilding changes internal node IDs and replaces ``self._graph``.
         Labels and ``HolaNode`` wrapper objects remain valid.

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstring>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -32,6 +33,54 @@ using namespace py::literals;
 template <typename... Args>
 using overload_cast_ = py::detail::overload_cast_impl<Args...>;
 
+namespace {
+
+// HOLA requires a connected graph.  For disconnected graphs, lay out each
+// connected component separately and arrange the components side by side.
+// getConnComps() returns component graphs that share the original Node and
+// Edge objects, so positions and routes are written directly back to `g`.
+void layoutGraph(dialect::Graph &g, const dialect::HolaOpts &opts,
+                 dialect::Logger *logger = nullptr) {
+    if (g.getNumEdges() == 0) {
+        doHOLA(g, opts, logger);
+        return;
+    }
+
+    std::vector<dialect::Graph_SP> components = g.getConnComps();
+    if (components.size() <= 1) {
+        doHOLA(g, opts, logger);
+        return;
+    }
+
+    g.clearAllConstraints();
+    const double gap = std::max(1.0, opts.nodePaddingScalar * g.getIEL());
+    double next_x = 0.0;
+
+    for (dialect::Graph_SP &component : components) {
+        if (component->getNumEdges() != 0) {
+            doHOLA(*component, opts, logger);
+        }
+
+        // Normalize each component to the top-left origin, then place it to
+        // the right of the previous component with a gap between bounding
+        // boxes.  Graph::translate also moves the component's edge routes.
+        dialect::BoundingBox box =
+            component->getBoundingBox(dialect::NodesById(), true);
+        const double dx = next_x - box.x;
+        const double dy = -box.y;
+        if (dx != 0.0 || dy != 0.0) {
+            component->translate(dx, dy);
+        }
+        next_x += box.w() + gap;
+
+        // Preserve HOLA's generated constraints for this component in the
+        // original graph (node IDs are shared by the component graphs).
+        component->setCorrespondingConstraints(g);
+    }
+}
+
+}  // namespace
+
 
 PYBIND11_MODULE(_core, m)
 {
@@ -56,9 +105,15 @@ PYBIND11_MODULE(_core, m)
 
     m.def("graph_from_tglf_file", &buildGraphFromTglfFile, "build graph from .tglf file");
 
-    m.def("do_hola", [](dialect::Graph &g, const HolaOpts &h) { doHOLA(g, h); }, "layout a graph with options");
-    m.def("do_hola", static_cast<void (*)(dialect::Graph &g, const HolaOpts &h, Logger *l)>(&doHOLA), "layout a graph with options");
-    m.def("do_hola", static_cast<void (*)(dialect::Graph &g)>(&doHOLA), "layout a graph");
+    m.def("do_hola", [](dialect::Graph &g, const HolaOpts &h) {
+        layoutGraph(g, h);
+    }, "layout a graph with options");
+    m.def("do_hola", [](dialect::Graph &g, const HolaOpts &h, Logger *l) {
+        layoutGraph(g, h, l);
+    }, "layout a graph with options");
+    m.def("do_hola", [](dialect::Graph &g) {
+        layoutGraph(g, HolaOpts());
+    }, "layout a graph");
 
     py::class_<Graph, Graph_SP>(m, "Graph", "The Graph class represents graphs consisting of nodes and edges.")
         .def(py::init([]() { return new Graph(); }))

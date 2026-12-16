@@ -28,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the current adaptagrams headers.
 - `HolaGraph.layout()` can now be called repeatedly on connected graphs
   without the crash caused by stale HOLA constraints and bend-node
-  references. Disconnected graphs are not handled by this fix and still
-  crash on their first layout; that is tracked as a separate change.
+  references.
+- `HolaGraph.layout()` now handles disconnected graphs by laying out each
+  connected component separately and placing the components side by side.
 
 ## [0.1.5]
 
