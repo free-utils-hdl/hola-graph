@@ -140,6 +140,43 @@ with open("graph.svg", "w") as f:
     f.write(g.to_svg())
 ```
 
+#### Advanced Low-Level Routing Helpers
+
+These helpers live in `hola_graph._core` and are intended for advanced
+consumers. They do not replace the high-level HOLA workflow.
+
+```python
+from hola_graph._core import RouterFlag, edge_route_points, libavoid_rect_route
+
+# g is a low-level hola_graph._core.Graph
+g.route(RouterFlag.OrthogonalRouting)
+
+# Route polylines recorded by Graph.route(), keyed by C++ edge ID.
+routes = edge_route_points(g)
+for edge_id, points in routes.items():
+    print(edge_id, points)
+
+# Per-edge access instead of the whole-graph mapping.
+for edge_id, edge in g.get_edge_lookup().items():
+    print(edge_id, edge.get_route_points())
+
+# Experimental: point-to-point orthogonal routing among rectangle obstacles.
+paths = libavoid_rect_route(
+    rects=[[20, 0, 100, 80], [220, 0, 300, 80]],
+    ends=[[0, 40, 320, 40]],
+    crossing_penalty=0.0,
+)
+```
+
+`edge_route_points()` returns only edges currently present in the graph. Keys
+are C++ edge IDs matching `get_edge_lookup()`, and edge IDs remain stable
+across repeated layout and routing calls.
+
+`libavoid_rect_route` is a narrow low-level escape hatch, not a general
+libavoid wrapper: it supports rectangle obstacles and fixed point endpoints
+only. It does not expose pin directions, shape-attached `ConnEnd`s, junctions
+or dynamic updates. Use `HolaGraph.route()` for normal node-to-node routing.
+
 ### Incremental Editing
 
 `LayoutSession` is a stateful editor. The first `layout()` runs full HOLA by

@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calls place new nodes next to their neighbours and re-route edges with
   libavoid, and `relayout()` runs full HOLA again. Incremental routing supports
   `orthogonal=True/False`.
+- Low-level `edge_route_points(graph)` returns route polylines recorded by
+  `Graph.route()`, keyed by C++ edge ID, and `Edge.get_route_points()` reads a
+  single edge's polyline.
+- Experimental `libavoid_rect_route()` for point-to-point orthogonal routing
+  among axis-aligned rectangle obstacles. It is a narrow low-level escape hatch
+  in `hola_graph._core`, not a replacement for `HolaGraph.route()` or a general
+  libavoid wrapper.
 
 ### Changed
 

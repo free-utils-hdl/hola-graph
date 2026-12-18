@@ -16,6 +16,18 @@ def do_hola(graph: Graph, opts: HolaOpts | None = None) -> None:
     """Execute HOLA layout algorithm on a graph."""
     ...
 
+def edge_route_points(graph: Graph) -> dict[int, list[tuple[float, float]]]:
+    """Route polylines recorded by Graph.route(), keyed by edge ID."""
+    ...
+
+def libavoid_rect_route(
+    rects: list[tuple[float, float, float, float]],
+    ends: list[tuple[float, float, float, float]],
+    crossing_penalty: float = 0.0,
+) -> list[list[tuple[float, float]]]:
+    """Experimental low-level orthogonal routing among rectangle obstacles."""
+    ...
+
 @overload
 def place_new_node(request: NodePlacementRequest) -> NodePlacementResult:
     """Choose a local position for a new node from a geometry request."""
@@ -362,6 +374,10 @@ class Edge:
 
     def get_end_ids(self) -> tuple[int, int]:
         """Get a pair (srcID, tgtID) for this Edge."""
+        ...
+
+    def get_route_points(self) -> list[tuple[float, float]]:
+        """Route polyline as [(x, y), ...], recorded by Graph.route()."""
         ...
 
     def add_route_point(self, x: float, y: float) -> None:

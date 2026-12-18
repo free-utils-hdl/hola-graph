@@ -1,4 +1,9 @@
+#include <array>
 #include <cstring>
+#include <map>
+#include <utility>
+#include <vector>
+
 #include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -16,8 +21,9 @@
 // extras
 #include <libdialect/trees.h>
 
-// to get Avoid::Point
+// to get Avoid::Point and libavoid routing types
 #include <libavoid/geomtypes.h>
+#include <libavoid/libavoid.h>
 
 // constraints
 #include <libdialect/constraints.h>
@@ -231,7 +237,13 @@ PYBIND11_MODULE(_core, m)
         .def("get_source_end", &Edge::getSourceEnd, "Get the Node at the source end of this Edge.")
         .def("get_target_end", &Edge::getTargetEnd, "Get the Node at the target end of this Edge.")
         .def("get_end_ids", &Edge::getEndIds, "Get a pair {srcID, tgtID} for this Edge.")
-		.def("add_route_point", &Edge::addRoutePoint, "Add a point to the route.", py::arg("x"), py::arg("y"))
+        .def("get_route_points", [](Edge &e) {
+             std::vector<std::pair<double, double>> pts;
+             for (auto &pt : e.getRoutePoints())
+                 pts.push_back(std::make_pair(pt.x, pt.y));
+             return pts;
+         }, "Route polyline as [(x, y), ...], recorded by Graph.route().")
+        .def("add_route_point", &Edge::addRoutePoint, "Add a point to the route.", py::arg("x"), py::arg("y"))
 		.def("has_bend_nodes", &Edge::hasBendNodes, "Check whether this Edge has any bend nodes.")
 		.def("rotate_90cw", &Edge::rotate90cw, "Rotate the connector route 90 degrees clockwise.")
 		.def("rotate_90acw", &Edge::rotate90acw, "Rotate the connector route 90 degrees anticlockwise.")
@@ -246,6 +258,64 @@ PYBIND11_MODULE(_core, m)
             return "Edge " + std::to_string(e.id());
         })
         ;
+
+    m.def("edge_route_points", [](Graph &g) {
+        std::map<id_type, std::vector<std::pair<double, double>>> out;
+        for (auto &kv : g.getEdgeLookup()) {
+            std::vector<std::pair<double, double>> pl;
+            for (auto &pt : kv.second->getRoutePoints())
+                pl.push_back(std::make_pair(pt.x, pt.y));
+            out.emplace(kv.first, std::move(pl));
+        }
+        return out;
+    }, "Route polylines recorded by Graph.route(), keyed by edge ID.");
+
+    // Narrow, low-level escape hatch for point-to-point routing among
+    // axis-aligned rectangle obstacles.  This is not a general libavoid
+    // wrapper: it intentionally omits pin directions, shape-attached
+    // ConnEnds, junctions and dynamic updates.  HolaGraph.route() remains the
+    // high-level node-to-node routing API.
+    m.def("libavoid_rect_route", [](const std::vector<std::array<double, 4>> &rects,
+                                    const std::vector<std::array<double, 4>> &ends,
+                                    double crossing_penalty) {
+        Avoid::Router router(Avoid::OrthogonalRouting);
+        if (crossing_penalty > 0)
+            router.setRoutingPenalty(Avoid::crossingPenalty, crossing_penalty);
+        for (const auto &r : rects) {
+            // ShapeRef requires an lvalue Polygon; the Router owns the shape.
+            Avoid::Rectangle rect(Avoid::Point(r[0], r[1]), Avoid::Point(r[2], r[3]));
+            new Avoid::ShapeRef(&router, rect);
+        }
+        std::vector<Avoid::ConnRef *> conns;
+        conns.reserve(ends.size());
+        for (const auto &e : ends) {
+            // The Router owns the connector and deletes it in ~Router().
+            auto *c = new Avoid::ConnRef(&router,
+                Avoid::ConnEnd(Avoid::Point(e[0], e[1])),
+                Avoid::ConnEnd(Avoid::Point(e[2], e[3])));
+            c->setRoutingType(Avoid::ConnType_Orthogonal);
+            conns.push_back(c);
+        }
+        router.processTransaction();
+        std::vector<std::vector<std::pair<double, double>>> out;
+        out.reserve(conns.size());
+        for (auto *c : conns) {
+            // displayRoute() returns PolyLine&, so copy it before the Router
+            // is destroyed at the end of this function.
+            Avoid::PolyLine pl = c->displayRoute();
+            std::vector<std::pair<double, double>> pts;
+            pts.reserve(pl.size());
+            for (size_t i = 0; i < pl.size(); ++i)
+                pts.push_back(std::make_pair(pl.ps[i].x, pl.ps[i].y));
+            out.push_back(std::move(pts));
+        }
+        return out;
+    }, "EXPERIMENTAL low-level helper: orthogonal point-to-point routing among "
+       "axis-aligned rectangle obstacles.  Not a general libavoid wrapper; it "
+       "does not expose pin directions, shape-attached ConnEnds, junctions or "
+       "dynamic updates.  rects: [(x0,y0,x1,y1)], ends: [(x1,y1,x2,y2)] -> "
+       "[[(x,y), ...], ...]",
+       py::arg("rects"), py::arg("ends"), py::arg("crossing_penalty") = 0.0);
 
     py::class_<BoundingBox, std::shared_ptr<BoundingBox>>(m, "BoundingBox", "A bounding box, given by the extreme coordinates.")
         .def( py::init<double, double, double, double>(), py::arg("x"), py::arg("X"), py::arg("y"), py::arg("Y") )
