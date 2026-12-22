@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `do_hola` now uses libdialect's `doHOLAComponents`, and incremental node
   placement uses libdialect's `placeNewNode` binding instead of a project-side
   heuristic. Requires CMake 3.22+.
+- Enabled Windows x86_64 wheel builds and wheel tests in CI, and removed the
+  `*-win*` selector from the cibuildwheel skip list.
 
 ## [0.2.0]
 

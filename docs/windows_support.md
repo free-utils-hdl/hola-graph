@@ -2,8 +2,10 @@
 
 **Current Status:** MSVC x64 and MinGW UCRT64 source builds are supported.
 
-Windows wheel CI is still disabled; the local source build paths below are
-the tested workflows.
+Windows wheel builds and wheel tests are enabled in
+`.github/workflows/build-wheels.yml` (`windows-latest`, x86_64); Windows source
+builds run in `.github/workflows/ci.yml`. The local source build paths below
+remain available for development.
 
 ## Requirements
 
@@ -141,6 +143,7 @@ print(hola_graph._core.__file__)
 ## Scope and limitations
 
 - Local source builds are supported for MSVC x64 and MinGW UCRT64.
-- Windows wheels and Windows CI remain disabled for now.
+- Windows wheel builds and tests, and Windows source CI, are enabled for
+  x86_64 on `windows-latest`.
 - Verified with:
   - Visual Studio Build Tools 2026 (MSVC 14.52) + Python 3.11: `142 passed`.

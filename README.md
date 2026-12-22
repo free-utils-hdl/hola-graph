@@ -18,7 +18,9 @@ Based on the research paper: [HOLA: Human-like Orthogonal Network Layout](https:
 
 ## Installation
 
-Note that currently wheels are only available for linux and macos for python versions 3.10-3.15:
+Wheels are built for Linux, macOS, and Windows for Python versions 3.10-3.15.
+Windows wheels are built by CI; releases published before Windows wheel CI was
+enabled may not include them yet.
 
 ```sh
 pip install hola-graph
@@ -38,9 +40,9 @@ Requirements:
 - C++14 compatible compiler
 - CMake 3.22+
 
-On Windows, MSVC x64 source builds are tested in CI. MinGW UCRT64 is known to
-build locally. See [docs/windows_support.md](docs/windows_support.md). There
-are no Windows wheels yet.
+On Windows, MSVC x64 source builds are tested in CI and Windows x86_64 wheels
+are built by the wheel workflow. MinGW UCRT64 is known to build locally. See
+[docs/windows_support.md](docs/windows_support.md).
 
 ```bash
 # Clone the repository
