@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   heuristic. Requires CMake 3.22+.
 - Enabled Windows x86_64 wheel builds and wheel tests in CI, and removed the
   `*-win*` selector from the cibuildwheel skip list.
+- Restored macOS x86_64 wheel builds and wheel tests using the native
+  `macos-15-intel` runner.
 
 ## [0.2.0]
 
