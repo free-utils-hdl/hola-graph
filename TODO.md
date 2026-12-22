@@ -9,9 +9,9 @@
 ## Completed
 
 - [x] Incremental layout support (`LayoutSession` for interactive editing)
-- [x] Lay out disconnected graphs per component (`doHOLAByComponent` in `_core.cpp`)
-- [x] Fix cyclic-graph abort in `faces.cpp` (patch 0002)
-- [x] Fix node degree after layout (`restoreNodeEdges` in `_core.cpp`)
+- [x] Lay out disconnected graphs per component (upstream `doHOLAComponents` in adaptagrams `aksem`)
+- [x] Fix cyclic-graph abort in `faces.cpp` (upstream in adaptagrams `aksem`)
+- [x] Fix node degree after layout (upstream `NodeEdgeLookupGuard` in adaptagrams `aksem`)
 - [x] Add CI/CD pipeline (GitHub Actions for build/test on multiple platforms)
 - [x] Add `__iter__` for Graph (yield nodes/edges for Pythonic iteration)
 - [x] Create Python wrapper layer (`src/hola_graph/api.py` with enhanced API)

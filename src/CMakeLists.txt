@@ -10,6 +10,9 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 pybind11_add_module(_core hola_graph/_core.cpp)
 
 target_compile_features(_core PRIVATE cxx_std_14)
+# adaptagrams is consumed as an installed static prefix, so the exported
+# LIBAVOID_NO_DLL definition from the libavoid CMake target is not propagated.
+target_compile_definitions(_core PRIVATE LIBAVOID_NO_DLL)
 
 target_include_directories(_core
     PRIVATE
@@ -19,10 +22,10 @@ target_include_directories(_core
 # Link order matters on Linux: dependents before dependencies
 # libdialect -> libcola, libtopology, libavoid
 # libtopology -> libcola, libvpsc, libavoid
-# libcola -> libvpsc, libproject
+# libcola -> libvpsc
 # File names come from the toolchain: libdialect.a (gcc, clang), dialect.lib (MSVC).
 set(HOLA_GRAPH_LIBS)
-foreach(name IN ITEMS dialect topology cola avoid project vpsc)
+foreach(name IN ITEMS dialect topology cola avoid vpsc)
     list(APPEND HOLA_GRAPH_LIBS
         ${HOLA_GRAPH_LIB}/${CMAKE_STATIC_LIBRARY_PREFIX}${name}${CMAKE_STATIC_LIBRARY_SUFFIX})
 endforeach()

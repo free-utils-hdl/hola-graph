@@ -1,4 +1,5 @@
 #include <cstring>
+#include <pybind11/functional.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
@@ -6,6 +7,7 @@
 #include <libdialect/graphs.h>
 #include <libdialect/hola.h>
 #include <libdialect/io.h>
+#include <libdialect/nodeplacement.h>
 #include <libdialect/opts.h>
 
 // aca
@@ -32,43 +34,6 @@ using namespace py::literals;
 template <typename... Args>
 using overload_cast_ = py::detail::overload_cast_impl<Args...>;
 
-// doHOLA peels a copy of g that shares g's Nodes, which severs tree edges from
-// those Nodes' own lookups. Re-add each Edge of g that an endpoint no longer lists.
-static void restoreNodeEdges(Graph &g) {
-    for (const auto &p : g.getEdgeLookup()) {
-        const Edge_SP &e = p.second;
-        for (const Node_SP &n : {e->getSourceEnd(), e->getTargetEnd()}) {
-            const EdgesById &lookup = n->getEdgeLookup();
-            if (lookup.find(e->id()) == lookup.end()) n->addEdge(e);
-        }
-    }
-}
-
-// doHOLA assumes a connected graph. Lay out each component on its own, then
-// place them left to right. See docs/dev/disconnected-graphs.md.
-static void doHOLAByComponent(Graph &g, const HolaOpts &opts, Logger *logger = nullptr) {
-    std::vector<Graph_SP> comps = g.getConnComps();
-    if (comps.size() <= 1) {
-        doHOLA(g, opts, logger);
-        restoreNodeEdges(g);
-        return;
-    }
-    double gap = g.getIEL();
-    double x = 0;
-    g.clearAllConstraints();
-    for (Graph_SP &c : comps) {
-        if (c->getNumEdges() > 0) {
-            doHOLA(*c, opts, logger);
-            restoreNodeEdges(*c);
-            c->setCorrespondingConstraints(g);
-        }
-        BoundingBox b = c->getBoundingBox();
-        c->translate(x - b.x, -b.y);
-        x += b.w() + gap;
-    }
-    g.getSepMatrix().setExtraBdryGap(gap / 2.0);
-}
-
 
 PYBIND11_MODULE(_core, m)
 {
@@ -93,9 +58,9 @@ PYBIND11_MODULE(_core, m)
 
     m.def("graph_from_tglf_file", &buildGraphFromTglfFile, "build graph from .tglf file");
 
-    m.def("do_hola", [](dialect::Graph &g, const HolaOpts &h) { doHOLAByComponent(g, h); }, "layout a graph with options");
-    m.def("do_hola", [](dialect::Graph &g, const HolaOpts &h, Logger *l) { doHOLAByComponent(g, h, l); }, "layout a graph with options");
-    m.def("do_hola", [](dialect::Graph &g) { doHOLAByComponent(g, HolaOpts()); }, "layout a graph");
+    m.def("do_hola", [](dialect::Graph &g, const HolaOpts &h) { doHOLAComponents(g, h); }, "layout a graph with options");
+    m.def("do_hola", [](dialect::Graph &g, const HolaOpts &h, Logger *l) { doHOLAComponents(g, h, l); }, "layout a graph with options");
+    m.def("do_hola", [](dialect::Graph &g) { doHOLAComponents(g, HolaOpts()); }, "layout a graph");
 
     py::class_<Graph, Graph_SP>(m, "Graph", "The Graph class represents graphs consisting of nodes and edges.")
         .def(py::init([]() { return new Graph(); }))
@@ -1020,5 +985,110 @@ PYBIND11_MODULE(_core, m)
         .def( py::init<const class Avoid::Point &, const double, const double>(), py::arg("centre"), py::arg("width"), py::arg("height") )
         .def("assign", (class Avoid::Rectangle & (Avoid::Rectangle::*)(const class Avoid::Rectangle &)) &Avoid::Rectangle::operator=, "C++: Avoid::Rectangle::operator=(const class Avoid::Rectangle &) --> class Avoid::Rectangle &", py::return_value_policy::automatic, py::arg(""))
         ;
+
+    py::enum_<NodePlacementDirection>(m, "NodePlacementDirection",
+        "Cardinal directions used by the default local node placement candidates.")
+        .value("East", NodePlacementDirection::East)
+        .value("West", NodePlacementDirection::West)
+        .value("South", NodePlacementDirection::South)
+        .value("North", NodePlacementDirection::North);
+
+    py::enum_<NodePlacementStatus>(m, "NodePlacementStatus",
+        "Outcome status of place_new_node().")
+        .value("Placed", NodePlacementStatus::Placed)
+        .value("NoCandidate", NodePlacementStatus::NoCandidate)
+        .value("InvalidRequest", NodePlacementStatus::InvalidRequest);
+
+    py::class_<NodePlacementBox>(m, "NodePlacementBox",
+        "An axis-aligned box used by the local node placement helper. "
+        "Fields follow BoundingBox: x/X are the minimum/maximum x coordinates "
+        "and y/Y the minimum/maximum y coordinates.")
+        .def(py::init<>())
+        .def(py::init<double, double, double, double>(),
+             py::arg("x"), py::arg("X"), py::arg("y"), py::arg("Y"))
+        .def_readwrite("x", &NodePlacementBox::x)
+        .def_readwrite("X", &NodePlacementBox::X)
+        .def_readwrite("y", &NodePlacementBox::y)
+        .def_readwrite("Y", &NodePlacementBox::Y)
+        .def("isValid", &NodePlacementBox::isValid,
+             "Return True if all four coordinates are finite and min <= max.")
+        .def("width", &NodePlacementBox::width)
+        .def("height", &NodePlacementBox::height)
+        .def("centre", &NodePlacementBox::centre);
+
+    py::class_<NodePlacementAnchor>(m, "NodePlacementAnchor",
+        "A positioned anchor node around which a new node may be placed.")
+        .def(py::init<>())
+        .def(py::init<const Avoid::Point &, const dimensions &, double>(),
+             py::arg("centre"), py::arg("size"), py::arg("weight") = 1.0)
+        .def_readwrite("centre", &NodePlacementAnchor::centre)
+        .def_readwrite("size", &NodePlacementAnchor::size)
+        .def_readwrite("weight", &NodePlacementAnchor::weight);
+
+    py::class_<NodePlacementScore>(m, "NodePlacementScore",
+        "Lexicographic score of a placement candidate; lower is better.")
+        .def(py::init<>())
+        .def_readwrite("overlapCount", &NodePlacementScore::overlapCount)
+        .def_readwrite("overlapArea", &NodePlacementScore::overlapArea)
+        .def_readwrite("customCost", &NodePlacementScore::customCost)
+        .def_readwrite("anchorDistance", &NodePlacementScore::anchorDistance);
+
+    py::class_<NodePlacementCandidate>(m, "NodePlacementCandidate",
+        "One candidate position generated by the local placement heuristic.")
+        .def(py::init<>())
+        .def_readwrite("centre", &NodePlacementCandidate::centre)
+        .def_readwrite("scale", &NodePlacementCandidate::scale)
+        .def_readwrite("anchorIndex", &NodePlacementCandidate::anchorIndex)
+        .def_readwrite("direction", &NodePlacementCandidate::direction)
+        .def_readwrite("freePlacement", &NodePlacementCandidate::freePlacement)
+        .def_readwrite("score", &NodePlacementCandidate::score);
+
+    py::class_<NodePlacementOptions>(m, "NodePlacementOptions",
+        "Options for place_new_node().")
+        .def(py::init<>())
+        .def_readwrite("gap", &NodePlacementOptions::gap)
+        .def_readwrite("maxScale", &NodePlacementOptions::maxScale)
+        .def_readwrite("directions", &NodePlacementOptions::directions)
+        .def_readwrite("includeCentroid", &NodePlacementOptions::includeCentroid)
+        .def_readwrite("stopAtFirstOverlapFree",
+                       &NodePlacementOptions::stopAtFirstOverlapFree)
+        .def_readwrite("allowFreeFallback",
+                       &NodePlacementOptions::allowFreeFallback)
+        .def_readwrite("hasBounds", &NodePlacementOptions::hasBounds)
+        .def_readwrite("bounds", &NodePlacementOptions::bounds)
+        .def_readwrite("ignoredNodeIds",
+                       &NodePlacementOptions::ignoredNodeIds)
+        .def_readwrite("customCost", &NodePlacementOptions::customCost);
+
+    py::class_<NodePlacementRequest>(m, "NodePlacementRequest",
+        "Input for the pure geometry place_new_node() overload.")
+        .def(py::init<>())
+        .def_readwrite("nodeSize", &NodePlacementRequest::nodeSize)
+        .def_readwrite("anchors", &NodePlacementRequest::anchors)
+        .def_readwrite("obstacles", &NodePlacementRequest::obstacles)
+        .def_readwrite("options", &NodePlacementRequest::options);
+
+    py::class_<NodePlacementResult>(m, "NodePlacementResult",
+        "Result of place_new_node().")
+        .def(py::init<>())
+        .def_readwrite("status", &NodePlacementResult::status)
+        .def_readwrite("usedFallback", &NodePlacementResult::usedFallback)
+        .def_readwrite("candidate", &NodePlacementResult::candidate)
+        .def_readwrite("evaluated", &NodePlacementResult::evaluated)
+        .def_readwrite("reason", &NodePlacementResult::reason);
+
+    m.def("place_new_node", [](const NodePlacementRequest &request) {
+        return placeNewNode(request);
+    }, "Choose a local position for a new node from a geometry request.",
+       py::arg("request"));
+
+    m.def("place_new_node", [](const Graph &graph, const dimensions &nodeSize,
+                               const std::vector<id_type> &anchorIds,
+                               const NodePlacementOptions &options) {
+        return placeNewNode(graph, nodeSize, anchorIds, options);
+    }, "Choose a local position for a new node relative to anchor nodes in a Graph. "
+       "The graph is not modified.",
+       py::arg("graph"), py::arg("node_size"), py::arg("anchor_ids"),
+       py::arg("options") = NodePlacementOptions());
 
 }

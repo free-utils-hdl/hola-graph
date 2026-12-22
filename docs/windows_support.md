@@ -35,14 +35,13 @@ set "PATH=C:\msys64\ucrt64\bin;%PATH%"
 
 ## Prepare adaptagrams
 
-Both toolchains use the same patched adaptagrams checkout. Clone a clean
-checkout and apply the compatibility patch from hola-graph:
+Both toolchains build the `aksem` branch of
+`https://github.com/free-utils-hdl/adaptagrams`. No patch files are needed.
+Clone it once, then build the `cola` CMake project as static libraries into
+the install prefix consumed by `hola-graph`:
 
 ```cmd
-git clone https://github.com/shakfu/adaptagrams.git ..\adaptagrams-patched
-cd ..\adaptagrams-patched
-git apply ..\hola-graph\scripts\patches\0001-libproject-cxx17-compat.patch
-cd ..\hola-graph
+git clone --branch aksem https://github.com/free-utils-hdl/adaptagrams.git ..\adaptagrams-aksem
 ```
 
 Use the build directory and toolchain that match the compiler you are going
@@ -55,14 +54,14 @@ and UCRT64.
 From an x64 Native Tools Command Prompt:
 
 ```cmd
-cmake -S ..\adaptagrams-patched -B build\adaptagrams-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S ..\adaptagrams-aksem\cola -B build\adaptagrams-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_INCLUDEDIR=include
 cmake --build build\adaptagrams-msvc
 cmake --install build\adaptagrams-msvc --prefix "%CD%\thirdparty\adaptagrams"
 ```
 
 This installs MSVC static libraries named `avoid.lib`, `cola.lib`,
-`dialect.lib`, `project.lib`, `topology.lib` and `vpsc.lib`. CMake selects the
-`.lib` names when `MSVC` is the compiler.
+`dialect.lib`, `topology.lib` and `vpsc.lib` under `lib\`, with headers under
+`include\`. CMake selects the `.lib` names when `MSVC` is the compiler.
 
 Then build and test hola-graph:
 
@@ -77,14 +76,14 @@ python -m pytest tests -q
 Make sure `C:\msys64\ucrt64\bin` is first on `PATH` and run:
 
 ```cmd
-cmake -S ..\adaptagrams-patched -B build\adaptagrams-ucrt64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S ..\adaptagrams-aksem\cola -B build\adaptagrams-ucrt64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_INCLUDEDIR=include
 cmake --build build\adaptagrams-ucrt64
 cmake --install build\adaptagrams-ucrt64 --prefix "%CD%\thirdparty\adaptagrams"
 ```
 
 This installs static libraries named `libavoid.a`, `libcola.a`,
-`libdialect.a`, `libproject.a`, `libtopology.a` and `libvpsc.a`. CMake links
-the `.a` names for non-MSVC compilers.
+`libdialect.a`, `libtopology.a` and `libvpsc.a`. CMake links the `.a` names
+for non-MSVC compilers.
 
 Then build and test hola-graph with the UCRT64 compiler:
 
@@ -118,31 +117,30 @@ import hola_graph._core
 print(hola_graph._core.__file__)
 ```
 
-## What the compatibility patch fixes
+## What the aksem branch provides
 
-- `libproject/project.cpp`: replaces `std::mem_fun`, `std::bind2nd` and
-  `std::unary_function` usage removed in C++17. `libproject` is not used by
-  hola-graph at runtime, but keeping it buildable avoids breaking the fork's
-  default CMake build.
-- `libdialect/constraints.cpp`: qualifies the enum swaps as `std::swap` so
-  MSVC's stricter ADL handling does not select `dialect::swap(Graph&, Graph&)`.
-- `libdialect/trees.cpp`: replaces ternary expressions between two different
-  lambda types with explicit `std::function` assignment.
-- `libdialect/io.cpp`: moves TGLF stream reads and state updates out of
-  `COLA_ASSERT`, which is compiled out under `NDEBUG` in Release builds, and
-  tolerates CRLF line endings. Without this, Release builds mis-parse TGLF
-  files (for example `tests/test_graph.tglf` with the wrong node/edge counts).
-- `libdialect/CMakeLists.txt`: removes `libdialect` from the build include
-  directories (using the shared `cola` include root for the header file set
-  and `include` as its install destination). This prevents
-  `libdialect/io.h` from shadowing the UCRT system `<io.h>` included by
-  `<sys/stat.h>` under MinGW/GCC 16, while keeping the installed header layout
-  at `include/libdialect/*.h`.
+- C++17-compatible sources, and only the libraries hola-graph links are
+  built (`dialect`, `topology`, `cola`, `avoid`, `vpsc`); `libproject` is no
+  longer part of the build.
+- `libdialect/io.cpp` tolerates CRLF line endings and no longer hides TGLF
+  stream reads or state updates inside `COLA_ASSERT`, which Release builds
+  compile out.
+- `libdialect/faces.cpp` seeds the external-face maximum with
+  `std::numeric_limits<double>::lowest()` instead of `min()`, so cyclic
+  layouts whose nodes all have x <= 0 do not abort.
+- `doHOLAComponents()` in `libdialect/hola.cpp` and `NodeEdgeLookupGuard` in
+  `doHOLA`, used for disconnected graphs and node-edge restoration.
+- `placeNewNode()` in `libdialect/nodeplacement.cpp` for local incremental
+  node placement.
+- `libdialect/CMakeLists.txt` keeps the shared `cola` include root and the
+  `include` install destination, so `libdialect/io.h` does not shadow the
+  system `<io.h>` under MinGW.
+- Static libavoid consumers must define `LIBAVOID_NO_DLL`;
+  `src/CMakeLists.txt` sets it privately for `_core`.
 
 ## Scope and limitations
 
 - Local source builds are supported for MSVC x64 and MinGW UCRT64.
 - Windows wheels and Windows CI remain disabled for now.
 - Verified with:
-  - Visual Studio Build Tools 2026 (MSVC 14.52) + Python 3.11: `103 passed`;
-  - MSYS2 UCRT64 (GCC 16.2) + Python 3.11: `103 passed`.
+  - Visual Studio Build Tools 2026 (MSVC 14.52) + Python 3.11: `142 passed`.

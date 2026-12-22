@@ -36,7 +36,7 @@ Requirements:
 
 - Python 3.10+
 - C++14 compatible compiler
-- CMake 3.18+
+- CMake 3.22+
 
 On Windows, MSVC x64 source builds are tested in CI. MinGW UCRT64 is known to
 build locally. See [docs/windows_support.md](docs/windows_support.md). There
@@ -47,7 +47,7 @@ are no Windows wheels yet.
 git clone https://github.com/shakfu/hola-graph.git
 cd hola-graph
 
-# Build (downloads and compiles adaptagrams automatically)
+# Build (clones and compiles the adaptagrams aksem branch automatically)
 make
 # or
 make build
@@ -319,6 +319,7 @@ edge.target                         # Target HolaNode
 | Function | Description |
 |----------|-------------|
 | `do_hola(graph, opts=None)` | Apply HOLA layout algorithm |
+| `place_new_node(request)` | Local new-node placement helper |
 | `graph_from_tglf_file(path)` | Load graph from TGLF file |
 
 ### Utility Functions (hola_graph.utils)
@@ -387,7 +388,10 @@ HOLA algorithm authors:
 > HOLA: Human-like Orthogonal Network Layout.
 > IEEE Transactions on Visualization and Computer Graphics, Volume 22, Issue 1, pages 349-358. IEEE, 2016.
 
-This project builds against a [fork of adaptagrams](https://github.com/shakfu/adaptagrams) with CMake support.
+This project builds against the `aksem` branch of the
+[free-utils-hdl/adaptagrams](https://github.com/free-utils-hdl/adaptagrams)
+fork, which includes the HOLA component layout, node-edge restoration and
+node placement helpers used here. No local patch files are applied.
 
 Thanks to [Wenzel Jakob](https://github.com/wjakob) for pybind11.
 

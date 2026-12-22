@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.18...3.30)
+cmake_minimum_required(VERSION 3.22...3.30)
 
 project(hola-graph VERSION "${SKBUILD_PROJECT_VERSION}" LANGUAGES CXX)
 
@@ -18,26 +18,27 @@ if(NOT EXISTS "${ADAPTAGRAMS_DIR}")
     find_package(Git REQUIRED)
 
     if(NOT EXISTS "${ADAPTAGRAMS_SRC}")
-        message(STATUS "Cloning adaptagrams")
-        # autocrlf=false keeps LF sources, so the LF patches apply on Windows.
+        message(STATUS "Cloning adaptagrams (aksem)")
         adaptagrams_run("${GIT_EXECUTABLE}" -c core.autocrlf=false
-            clone --depth 1 https://github.com/shakfu/adaptagrams.git
+            clone --depth 1 --branch aksem
+            https://github.com/free-utils-hdl/adaptagrams.git
             "${ADAPTAGRAMS_SRC}")
     endif()
 
-    # Reset tracked files first: a clone patched by an older patch set
-    # would otherwise fail to take the current one.
-    adaptagrams_run("${GIT_EXECUTABLE}" -C "${ADAPTAGRAMS_SRC}" checkout -- .)
-    file(GLOB ADAPTAGRAMS_PATCHES "${CMAKE_SOURCE_DIR}/scripts/patches/*.patch")
-    list(SORT ADAPTAGRAMS_PATCHES)
-    foreach(patch IN LISTS ADAPTAGRAMS_PATCHES)
-        message(STATUS "Applying ${patch}")
-        adaptagrams_run("${GIT_EXECUTABLE}" -C "${ADAPTAGRAMS_SRC}" apply "${patch}")
-    endforeach()
+    if(NOT EXISTS "${ADAPTAGRAMS_SRC}/cola/libdialect/nodeplacement.cpp")
+        message(FATAL_ERROR
+            "adaptagrams source at ${ADAPTAGRAMS_SRC} is not the expected aksem checkout; "
+            "remove the stale checkout and rebuild")
+    endif()
 
     # Build adaptagrams with this build's generator and toolchain, so MSVC,
     # MinGW and macOS arch settings match the extension module.
-    set(ADAPTAGRAMS_ARGS -G "${CMAKE_GENERATOR}")
+    # Static libraries and lib/include install dirs match src/CMakeLists.txt.
+    set(ADAPTAGRAMS_ARGS
+        -DBUILD_SHARED_LIBS=OFF
+        -DCMAKE_INSTALL_LIBDIR=lib
+        -DCMAKE_INSTALL_INCLUDEDIR=include
+        -G "${CMAKE_GENERATOR}")
     if(CMAKE_GENERATOR_PLATFORM)
         list(APPEND ADAPTAGRAMS_ARGS -A "${CMAKE_GENERATOR_PLATFORM}")
     endif()
@@ -58,7 +59,7 @@ if(NOT EXISTS "${ADAPTAGRAMS_DIR}")
     endforeach()
 
     message(STATUS "Building adaptagrams")
-    adaptagrams_run("${CMAKE_COMMAND}" -S "${ADAPTAGRAMS_SRC}"
+    adaptagrams_run("${CMAKE_COMMAND}" -S "${ADAPTAGRAMS_SRC}/cola"
         -B "${ADAPTAGRAMS_SRC}/build" ${ADAPTAGRAMS_ARGS})
     adaptagrams_run("${CMAKE_COMMAND}" --build "${ADAPTAGRAMS_SRC}/build"
         --config Release --parallel)

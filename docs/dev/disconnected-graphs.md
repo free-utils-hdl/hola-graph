@@ -1,8 +1,12 @@
 # Disconnected graphs
 
-Status: fixed by `doHOLAByComponent` in `src/hola_graph/_core.cpp`. It
-follows the Solution below, with the differences listed under Implementation.
-PR #6's `5c3bf4a` was not used.
+Status: fixed upstream in the `aksem` branch of
+`free-utils-hdl/adaptagrams`. `doHOLAComponents()` in
+`cola/libdialect/hola.cpp` lays out each connected component and places them
+left to right; `src/hola_graph/_core.cpp`'s `do_hola` wrapper calls it
+directly. `NodeEdgeLookupGuard` in `doHOLA` preserves node edge lookups, so
+the old project-side `restoreNodeEdges` workaround and the local patch files
+are no longer needed.
 
 Regression tests: `TestDisconnectedLayout` in `tests/test_hola_graph.py`.
 
@@ -62,7 +66,7 @@ by side. libdialect has what this needs:
 - `Graph::setCorrespondingConstraints(Graph &H)` (`graphs.h:662`) copies the
   calling graph's constraints into `H`, for node pairs that `H` contains.
 
-Sketch, for the `do_hola` wrapper in `src/hola_graph/_core.cpp`:
+The original project-side sketch, since moved upstream, was:
 
 ```cpp
 static void doHOLAByComponent(Graph &g, const HolaOpts &opts) {
@@ -79,9 +83,6 @@ static void doHOLAByComponent(Graph &g, const HolaOpts &opts) {
 }
 ```
 
-The sketch has not been compiled. `BoundingBox` has `x`, `y` and `w()`
-(`graphs.h:52`).
-
 Requirements:
 
 - `getConnComps()` walks each node's own edge list (`graphs.cpp:400`).
@@ -94,16 +95,20 @@ Requirements:
 - A connected graph must keep going through plain `doHOLA(g)`, so its
   layout output does not change.
 
-## Implementation
+## Upstream implementation
 
-Differences from the sketch:
+`aksem`'s `doHOLAComponents(Graph &G, const HolaOpts &holaOpts, Logger *logger)`
+differs from the sketch as follows:
 
-- `g.clearAllConstraints()` runs once before the components are laid out.
-  `doHOLA` clears `G` before it copies constraints in, so the wrapper does the
-  same for `g`.
+- `G.clearAllConstraints()` runs once before the components are laid out,
+  matching what `doHOLA` does before copying constraints in.
 - Constraints are copied only from components with edges.
-- `restoreNodeEdges` runs on each component after its `doHOLA`.
-- `g`'s `SepMatrix` gets `setExtraBdryGap(IEL/2)`, as `doHOLA` sets on `G`.
+- `G.getConnComps()` returns components ordered by ascending smallest node ID.
+- `NodeEdgeLookupGuard` saves and restores each node's edge lookup,
+  `edgesByOppId` and degree around `doHOLA`, so no project-side
+  `restoreNodeEdges` call is needed.
+- `G`'s `SepMatrix` gets `setExtraBdryGap(gap / 2)`, as `doHOLA` sets on its
+  copy.
 
 Each component computes its own IEL (ideal edge length) inside `doHOLA`. With
 mixed node sizes, components can therefore use different edge lengths.
@@ -120,15 +125,10 @@ with `add_node(n, False)` and `add_edge(e, False)`, then `do_hola`, then
 
 The prototype did not copy constraints back.
 
-## Review checklist for the follow-up PR
+## Tests
 
-- Single-component graphs still call `doHOLA(g)` directly.
-- Isolated nodes (components with no edges) are placed without a `doHOLA`
-  call; `doHOLA` returns early on them anyway.
-- Edge routes move with their components.
-- Constraints are copied back to the original graph.
-- `TestDisconnectedLayout` drops its `xfail`; tests cover a repeat layout and
-  a graph split by `disconnect()` after a layout.
-- Tests place nodes apart, or rely on patch 0002 being present. Before that
-  patch, a cyclic component whose nodes all had x <= 0 aborted in
-  `faces.cpp`.
+- `TestDisconnectedLayout` covers isolated nodes, multiple components, a
+  repeat layout, and a graph split by `disconnect()` after a layout.
+- Tests place nodes apart, or rely on the `faces.cpp` `lowest()` fix now in
+  `aksem`. Without that fix, a cyclic component whose nodes all had x <= 0
+  aborted in `faces.cpp`.

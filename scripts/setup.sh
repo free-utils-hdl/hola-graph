@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# setup.sh - Download and build adaptagrams dependency
+# setup.sh - Download and build the adaptagrams aksem dependency
 #
 set -e  # Exit on error
 
@@ -8,44 +8,29 @@ CWD="$(pwd)"
 NAME="adaptagrams"
 THIRDPARTY="${CWD}/thirdparty"
 PREFIX="${THIRDPARTY}/${NAME}"
-PATCHES="${CWD}/scripts/patches"
-
-# Apply every patch in scripts/patches to the freshly cloned source tree.
-# Patches are skipped if already applied, so re-running setup on an existing
-# clone is safe. Must be called from the root of the adaptagrams checkout.
-apply_patches() {
-    [ -d "${PATCHES}" ] || return 0
-    for patch in "${PATCHES}"/*.patch; do
-        [ -e "${patch}" ] || continue
-        if git apply --reverse --check "${patch}" 2>/dev/null; then
-            echo "Already applied: $(basename "${patch}")"
-        else
-            echo "Applying: $(basename "${patch}")"
-            git apply "${patch}"
-        fi
-    done
-}
+SRC="${CWD}/build/${NAME}"
 
 get_adaptagrams() {
-    echo "Fetching ${NAME} from fork..."
+    echo "Fetching ${NAME} (aksem branch)..."
     mkdir -p build "${THIRDPARTY}"
-    cd build
-    if [ ! -d "${NAME}" ]; then
-        git clone --depth 1 https://github.com/shakfu/adaptagrams.git
+    if [ ! -d "${SRC}/.git" ]; then
+        git -c core.autocrlf=false clone --depth 1 --branch aksem \
+            https://github.com/free-utils-hdl/adaptagrams.git "${SRC}"
     fi
-    cd "${NAME}"
-    apply_patches
-    make install
-    mv build/install "${PREFIX}"
-}
-
-remove_current() {
-    echo "Removing existing build artifacts..."
-    rm -rf build thirdparty
+    if [ ! -f "${SRC}/cola/libdialect/nodeplacement.cpp" ]; then
+        echo "Existing ${SRC} is not the expected adaptagrams aksem checkout." >&2
+        exit 1
+    fi
+    cmake -S "${SRC}/cola" -B "${SRC}/build" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DCMAKE_INSTALL_LIBDIR=lib \
+        -DCMAKE_INSTALL_INCLUDEDIR=include
+    cmake --build "${SRC}/build" --config Release --parallel
+    cmake --install "${SRC}/build" --config Release --prefix "${PREFIX}"
 }
 
 main() {
-    remove_current
     get_adaptagrams
     echo "Done. Adaptagrams installed to ${PREFIX}"
 }

@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adds Python 3.15 wheels and CI. Wheels build with cibuildwheel 4.4, which
   builds `cp315` by default, and require `pybind11>=3.1`, the first release
   that tests 3.15.
+- Migrated the adaptagrams dependency to the `aksem` branch of
+  `free-utils-hdl/adaptagrams` and removed the local patch files.
+- `do_hola` now uses libdialect's `doHOLAComponents`, and incremental node
+  placement uses libdialect's `placeNewNode` binding instead of a project-side
+  heuristic. Requires CMake 3.22+.
 
 ## [0.2.0]
 

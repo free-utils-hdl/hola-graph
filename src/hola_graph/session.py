@@ -21,10 +21,18 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterator
-from math import hypot
 from pathlib import Path
 
-from hola_graph._core import HolaOpts
+from hola_graph._core import (
+    HolaOpts,
+    NodePlacementAnchor,
+    NodePlacementBox,
+    NodePlacementOptions,
+    NodePlacementRequest,
+    NodePlacementStatus,
+    avoid,
+    place_new_node,
+)
 from hola_graph.api import HolaGraph, HolaNode
 
 NodeRef = str | HolaNode
@@ -327,91 +335,52 @@ class LayoutSession:
             adjacency[edge.target.id].append(edge.source)
         return adjacency
 
+    @staticmethod
+    def _box(node: HolaNode) -> NodePlacementBox:
+        x, y, X, Y = node.bounds
+        return NodePlacementBox(x, X, y, Y)
+
+    def _place_node(
+        self,
+        node: HolaNode,
+        anchors: list[HolaNode],
+        others: list[HolaNode],
+    ) -> tuple[float, float] | None:
+        request = NodePlacementRequest()
+        request.nodeSize = (node.width, node.height)
+        request.anchors = [
+            NodePlacementAnchor(avoid.Point(anchor.x, anchor.y), anchor.size)
+            for anchor in anchors
+        ]
+        request.obstacles = [self._box(other) for other in others]
+        options = NodePlacementOptions()
+        options.gap = self.gap
+        request.options = options
+
+        result = place_new_node(request)
+        if result.status != NodePlacementStatus.Placed:
+            return None
+        centre = result.candidate.centre
+        return (centre.x, centre.y)
+
     def _choose_position(
         self,
         node: HolaNode,
         anchors: list[HolaNode],
         others: list[HolaNode],
     ) -> tuple[float, float]:
-        """Choose the least-overlapping candidate position next to anchors.
+        """Choose a least-overlapping candidate position next to anchors.
 
-        This is a local heuristic: it evaluates cardinal positions per anchor
-        (plus positions around the centroid for several anchors) and picks the
-        one with the fewest overlapping nodes, then least overlap area and
-        shortest distance to the anchors.  When every candidate overlaps, the
-        offsets are enlarged until a non-overlapping position is found or the
-        search limit is reached.  It does not optimize the global layout.
+        Candidate generation and scoring are delegated to libdialect's
+        bounded local node placement helper (``placeNewNode``): cardinal
+        positions around each positioned anchor, optional centroid candidates,
+        expanding scales while all candidates overlap, overlap count/area and
+        anchor-distance scoring, and free fallback placement.  It remains a
+        local heuristic and does not optimize the global layout.
         """
-        if not anchors:
-            return self._free_position(node, others)
-
-        def candidates_at(scale: float) -> list[tuple[float, float]]:
-            candidates: list[tuple[float, float]] = []
-            for anchor in anchors:
-                dx = (anchor.width / 2 + node.width / 2 + self.gap) * scale
-                dy = (anchor.height / 2 + node.height / 2 + self.gap) * scale
-                ax, ay = anchor.position
-                candidates.extend(
-                    [
-                        (ax + dx, ay),
-                        (ax - dx, ay),
-                        (ax, ay + dy),
-                        (ax, ay - dy),
-                    ]
-                )
-
-            if len(anchors) > 1:
-                # Also try around the centroid of all anchors.
-                cx = sum(anchor.x for anchor in anchors) / len(anchors)
-                cy = sum(anchor.y for anchor in anchors) / len(anchors)
-                avg_w = sum(anchor.width for anchor in anchors) / len(anchors)
-                avg_h = sum(anchor.height for anchor in anchors) / len(anchors)
-                dx = (avg_w / 2 + node.width / 2 + self.gap) * scale
-                dy = (avg_h / 2 + node.height / 2 + self.gap) * scale
-                candidates.extend(
-                    [
-                        (cx + dx, cy),
-                        (cx - dx, cy),
-                        (cx, cy + dy),
-                        (cx, cy - dy),
-                    ]
-                )
-
-            return candidates
-
-        def score(position: tuple[float, float]) -> tuple[int, float, float]:
-            x, y = position
-            overlap_count = 0
-            overlap_area = 0.0
-            for other in others:
-                ox, oy = other.position
-                overlap_x = min(x + node.width / 2, ox + other.width / 2) - max(
-                    x - node.width / 2, ox - other.width / 2
-                )
-                overlap_y = min(y + node.height / 2, oy + other.height / 2) - max(
-                    y - node.height / 2, oy - other.height / 2
-                )
-                if overlap_x > 0 and overlap_y > 0:
-                    overlap_count += 1
-                    overlap_area += overlap_x * overlap_y
-
-            distance = sum(hypot(x - anchor.x, y - anchor.y) for anchor in anchors)
-            return overlap_count, round(overlap_area, 6), distance
-
-        best_candidate: tuple[float, float] | None = None
-        best_score: tuple[int, float, float] | None = None
-        for scale in range(1, 65):
-            candidates = candidates_at(float(scale))
-            candidate = min(candidates, key=score)
-            candidate_score = score(candidate)
-            if best_score is None or candidate_score < best_score:
-                best_candidate = candidate
-                best_score = candidate_score
-            if candidate_score[0] == 0:
-                return candidate
-
-        if best_candidate is not None:
-            return best_candidate
+        position = self._place_node(node, anchors, others)
+        if position is not None:
+            return position
         return self._free_position(node, others)
 
     def _free_position(
@@ -420,9 +389,11 @@ class LayoutSession:
         placed: list[HolaNode],
     ) -> tuple[float, float]:
         """Place a node to the right of the current layout."""
+        position = self._place_node(node, [], placed)
+        if position is not None:
+            return position
         if not placed:
             return (0.0, 0.0)
-
         right = max(other.x + other.width / 2 for other in placed)
         centre_y = sum(other.y for other in placed) / len(placed)
         return (right + self.gap + node.width / 2, centre_y)
